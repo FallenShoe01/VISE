@@ -2,7 +2,8 @@
 
 /*
  * Hides polled keyboard input from the runner while VH_BLOCK_KEYBOARD (or
- * blockGameKey) is live. Only the host executable's import slots are patched;
+ * blockGameKey) is live. Only the host executable's import slots (and those of
+ * a native-mode runner's library, darner_native.dll) are patched;
  * plugins, native mod DLLs in mods/, input proxies and VISE Menu keep calling
  * user32 directly.
  */

@@ -923,7 +923,9 @@ void start(const std::filesystem::path& base_dir, const TargetImage& target) {
     if (paths.empty()) {
         return;
     }
-    if (target.build != "1.0.2.1" || target.image_size != kExpectedImageSize ||
+    // VISE has matched the image. A native-mode program (Darner Native) keeps the title's
+    // addresses and appends sections, so it is larger than the stock image.
+    if (target.build != "1.0.2.1" || target.image_size < kExpectedImageSize ||
         target.timestamp != kExpectedTimestamp || target.base == 0) {
         log_line("DirectStorage texture-add is only known for GTA VI 1.0.2.1; this image is build '" +
                  target.build + "'; standby (nothing hooked)");

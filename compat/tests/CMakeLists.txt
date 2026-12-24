@@ -155,6 +155,26 @@ if(WIN32 AND TARGET vise_compat_vicehook)
     endforeach()
 endif()
 
+if(WIN32)
+    # Stands in for Darner Native's library, which polls the keys in native mode.
+    add_library(vise_native_mode_fixture SHARED native_keyboard_fixture.cpp)
+    set_target_properties(vise_native_mode_fixture PROPERTIES PREFIX "" OUTPUT_NAME "darner_native"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/native-mode-keys/$<0:>")
+    target_link_libraries(vise_native_mode_fixture PRIVATE user32)
+    vise_compat_warnings(vise_native_mode_fixture)
+    add_executable(vise_native_mode_keys_tests
+        native_mode_keys_tests.cpp ../vicehook/src/vicehook_keys.cpp)
+    set_target_properties(vise_native_mode_keys_tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/native-mode-keys/$<0:>")
+    target_include_directories(vise_native_mode_keys_tests PRIVATE
+        "${PROJECT_SOURCE_DIR}/core/include" "${PROJECT_SOURCE_DIR}/compat/vicehook/src")
+    target_link_libraries(vise_native_mode_keys_tests PRIVATE vise::compat_vicehook_headers user32)
+    add_dependencies(vise_native_mode_keys_tests vise_native_mode_fixture)
+    vise_compat_warnings(vise_native_mode_keys_tests)
+    add_test(NAME vise.compat.native_mode_keys COMMAND vise_native_mode_keys_tests)
+    set_tests_properties(vise.compat.native_mode_keys PROPERTIES TIMEOUT 15)
+endif()
+
 if(WIN32 AND TARGET vise_compat_vicehook)
     add_executable(vise_vicehook_0300_tests vicehook_0300_tests.cpp)
     target_link_libraries(vise_vicehook_0300_tests PRIVATE vise::offline_core vise::compat_vicehook)

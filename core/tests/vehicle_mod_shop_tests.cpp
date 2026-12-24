@@ -2,7 +2,9 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
+#include <memory>
 #include <vector>
 
 namespace {
@@ -295,6 +297,24 @@ void test_fitted_hash_and_fingerprint()
     CHECK(!vise::core::bind_mod_kit_catalog(component.data(), kGameImageSize_1_0_2_1, 1u, nullptr,
                                            nullptr, view));
     CHECK(view.catalog == nullptr);
+
+    // The stock image binds, and so does a native-mode program (sections appended).
+    const std::unique_ptr<void, decltype(&std::free)> image{std::calloc(1u, kGameImageSize_1_0_2_1),
+                                                            &std::free};
+    CHECK(image != nullptr);
+    if (!image)
+        return;
+    auto* bytes = static_cast<uint8_t*>(image.get());
+    write_ptr(bytes + vise::core::kItemDatabaseBaseRva, component.data());
+    write_ptr(bytes + vise::core::kModKitCatalogRva, component.data());
+    const auto binds = [&](uint32_t size) {
+        return vise::core::bind_mod_kit_catalog(bytes, size, kGameCoffTimestamp_1_0_2_1, nullptr,
+                                                nullptr, view);
+    };
+    CHECK(binds(kGameImageSize_1_0_2_1));
+    CHECK(binds(kGameImageSize_1_0_2_1 + 0x3000u));
+    CHECK(view.catalog == component.data());
+    CHECK(!binds(kGameImageSize_1_0_2_1 - 0x1000u));
 }
 
 void test_ring()

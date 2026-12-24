@@ -8,6 +8,7 @@
 
 #include <vise/dx12_hook_discovery.hpp>
 #include <vise/dx12_imgui_overlay.hpp>
+#include <vise/key_poll_module.hpp>
 #include <vise/overlay_boot_gate.hpp>
 
 #include "overlay_boot_wait.hpp"
@@ -196,7 +197,7 @@ private:
 // In-memory IAT guard on the host runner's USER32.dll!GetAsyncKeyState import:
 // runners that poll keyboard state directly (rather than through window
 // messages) still see the menu's keys as up while it is open. Only the host
-// executable's slot is patched, never our own.
+// executable's slot (a native-mode runner's library) is patched, never our own.
 using HostGetAsyncKeyStateFn = SHORT(WINAPI*)(int);
 std::atomic<bool> g_host_menu_open{false};
 std::atomic<bool> g_host_filter_active{false};
@@ -247,7 +248,7 @@ public:
 
 private:
     void install() noexcept {
-        HMODULE host = GetModuleHandleW(nullptr);
+        HMODULE host = vise::core::key_poll_module();
         if (host == nullptr) {
             return;
         }

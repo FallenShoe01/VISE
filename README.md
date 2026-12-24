@@ -56,6 +56,7 @@ Automatic detection includes VODKA Launcher, AmericasLauncher, Ignition, XSEmu, 
 | **VODKA / VODKA Launcher** | Folder containing `vodka.exe` *(auto-detected by `Install-VISE.cmd`)* |
 | **Aura** | `AURA\engine\` in v1.1.0, beside `aura.exe` |
 | **LarpCity / CNF-Larp / Larp** | `Larp\bin\` *(same folder as `larp.exe`)* |
+| **Darner** | Native mode (the default): `Darner\native\`, beside the `darner.exe` in there *(start Darner once first, so the folder exists)*. Classic mode: `Darner\` |
 | **DILIH / Jaxe / Sousa / MiniXS** | Folder containing the runner executable, such as a package's `bin\` folder |
 | **AmericasLauncher** | Under `%LOCALAPPDATA%\AmericasLauncher\sources\<runner>\` or the configured custom runners directory, beside the installed or built runner |
 | **LARPSLOP** | `LARPSLOP\` *(same folder as `larp.exe`)* |

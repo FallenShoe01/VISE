@@ -2,6 +2,7 @@
 
 #include <vicehook/main.h>
 #include <vise/compat/vicehook_v010.h>
+#include <vise/key_poll_module.hpp>
 
 #ifndef WIN32_LEAN_AND_MEAN
 #  define WIN32_LEAN_AND_MEAN
@@ -358,6 +359,10 @@ void scan_runners() noexcept
     const HMODULE main = GetModuleHandleW(nullptr);
     if (main != nullptr && main != g_self)
         patch_module(main, true);
+    // In native mode the executable is the game, and the runner polls from its own library.
+    const HMODULE library = vise::core::native_mode_library();
+    if (library != nullptr && library != main && library != g_self)
+        patch_module(library, true);
 }
 
 void scan_if_due() noexcept

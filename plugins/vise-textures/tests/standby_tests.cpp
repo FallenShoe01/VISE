@@ -40,10 +40,14 @@ int main(int argc, char** argv)
         return 1;
     auto** slot = reinterpret_cast<void**>(image + import_rva);
     *slot = reinterpret_cast<void*>(&factory);
-    const vise_textures::TargetImage target{true, reinterpret_cast<std::uintptr_t>(image),
-                                          image_size, 0x6AF783D4u, "1.0.2.1"};
+    vise_textures::TargetImage target{true, reinterpret_cast<std::uintptr_t>(image),
+                                      image_size, 0x6AF783D4u, "1.0.2.1"};
     int failures = 0;
-    for (int scenario = 0; scenario < 4; ++scenario) {
+    // Scenarios 4 and 5 repeat 3 with a native-mode program (sections appended to the
+    // stock image: accepted) and with a truncated image (refused before any game data).
+    for (int scenario = 0; scenario < 6; ++scenario) {
+        if (scenario >= 4)
+            target.image_size = scenario == 4 ? image_size + 0x3000u : image_size - 0x1000u;
         if (scenario == 1) {
             std::ofstream invalid(textures / "broken.dgtex", std::ios::binary);
             invalid << "invalid texture";
@@ -52,7 +56,7 @@ int main(int argc, char** argv)
             fs::remove(textures);
         }
         fs::path active_runner = runner;
-        if (scenario == 3) {
+        if (scenario >= 3) {
             // VODKA lives in LocalAppData with stock data on a separate path.
             active_runner = root / "Local" / "VODKA";
             fs::create_directories(active_runner / "mods" / "textures");
@@ -74,10 +78,10 @@ int main(int argc, char** argv)
         bool standby = false;
         bool game_data = false;
         for (const auto& line : logs) {
-            standby = standby || line.find((scenario == 1 || scenario == 3) ? "no texture files" : "standby: no .dgtex") != std::string::npos;
+            standby = standby || line.find(scenario == 5 ? "only known for GTA VI 1.0.2.1" : (scenario == 1 || scenario >= 3) ? "no texture files" : "standby: no .dgtex") != std::string::npos;
             game_data = game_data || line.find("game folder:") != std::string::npos;
         }
-        if (!standby || (game_data != (scenario == 1 || scenario == 3)) || factory_calls != 0 ||
+        if (!standby || (game_data != (scenario == 1 || scenario == 3 || scenario == 4)) || factory_calls != 0 ||
             *slot != reinterpret_cast<void*>(&factory))
             ++failures;
     }

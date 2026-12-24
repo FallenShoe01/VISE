@@ -26,6 +26,7 @@
 #include <vise.hpp>
 
 #include "overlay_boot_wait.hpp"
+#include <vise/key_poll_module.hpp>
 
 #include <algorithm>
 #include <array>
@@ -307,7 +308,7 @@ public:
 
 private:
     void install() noexcept {
-        HMODULE host_mod = GetModuleHandleW(nullptr);
+        HMODULE host_mod = vise::core::key_poll_module();
         if (!host_mod) {
             return;
         }

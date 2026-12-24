@@ -10549,8 +10549,10 @@ private:
 
             const auto report = manager.load_directory(plugins_dir, package_exclusions);
             StartupRetirement startup_retirement;
+            // The profile's size, not the mapped image's: a native-mode program is the
+            // same title with sections appended, and the scanner has verified it.
             const bool coordinator_1021 = matched_profile->build == "1.0.2.1" &&
-                                          match->identity.image_size == 184995840u &&
+                                          matched_profile->pe_image_size == 184995840u &&
                                           match->identity.coff_timestamp == 0x6AF783D4u;
             startup_participation.prepare(
                 manager, coordinator_1021 ? static_cast<std::uintptr_t>(matched_base) : 0u);
