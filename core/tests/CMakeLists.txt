@@ -247,6 +247,30 @@ endif()
 add_test(NAME vise.core.vehicle_mod_shop COMMAND vise_vehicle_mod_shop_tests)
 set_tests_properties(vise.core.vehicle_mod_shop PROPERTIES TIMEOUT 15)
 
+add_executable(vise_runner_key_filter_tests
+    runner_key_filter_tests.cpp
+)
+target_link_libraries(vise_runner_key_filter_tests PRIVATE vise::offline_core)
+target_compile_features(vise_runner_key_filter_tests PRIVATE cxx_std_20)
+if(MSVC)
+    target_compile_options(vise_runner_key_filter_tests PRIVATE /W4 /permissive- /utf-8 /WX)
+else()
+    target_compile_options(vise_runner_key_filter_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+endif()
+if(WIN32)
+    # Stands in for Darner Native's library, which polls the keys in native mode.
+    add_library(vise_runner_key_fixture SHARED "${PROJECT_SOURCE_DIR}/compat/tests/native_keyboard_fixture.cpp")
+    set_target_properties(vise_runner_key_fixture PROPERTIES PREFIX "" OUTPUT_NAME "darner_native"
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/runner-key-filter/$<0:>")
+    target_link_libraries(vise_runner_key_fixture PRIVATE user32)
+    set_target_properties(vise_runner_key_filter_tests PROPERTIES
+        RUNTIME_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/runner-key-filter/$<0:>")
+    target_link_libraries(vise_runner_key_filter_tests PRIVATE user32)
+    add_dependencies(vise_runner_key_filter_tests vise_runner_key_fixture)
+endif()
+add_test(NAME vise.core.runner_key_filter COMMAND vise_runner_key_filter_tests)
+set_tests_properties(vise.core.runner_key_filter PROPERTIES TIMEOUT 20)
+
 add_executable(vise_update_reminder_tests
     update_reminder_tests.cpp
 )

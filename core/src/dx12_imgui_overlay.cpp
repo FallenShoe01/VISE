@@ -2,6 +2,7 @@
 #include <vise/dev_bridge.hpp>
 #include <vise/overlay_asset_validation.hpp>
 #include <vise/overlay_hdr.hpp>
+#include <vise/runner_key_filter.hpp>
 #include "pause_button_icons.hpp"
 
 #ifdef _WIN32
@@ -5389,7 +5390,7 @@ LRESULT Dx12ImGuiOverlay::handle_wndproc(HWND hwnd,
         const UINT status_key = status_toggle_vk_.load(std::memory_order_relaxed);
         if (status_key != 0u && static_cast<UINT>(wparam) == status_key) {
             // Auto-repeat keydowns (bit 30 of lparam) are consumed but do not toggle.
-            if ((lparam & (static_cast<LPARAM>(1) << 30)) == 0) {
+            if (!key_message_repeats(lparam)) {
                 status_visible_.store(!status_visible_.load(std::memory_order_relaxed),
                                       std::memory_order_release);
             }
@@ -5431,7 +5432,7 @@ LRESULT Dx12ImGuiOverlay::handle_wndproc(HWND hwnd,
                 mods |= VISE_KEY_MOD_CTRL;
             if ((::GetKeyState(VK_MENU) & 0x8000) != 0)
                 mods |= VISE_KEY_MOD_ALT;
-            if (down && (lparam & (static_cast<LPARAM>(1) << 30)) != 0)
+            if (down && key_message_repeats(lparam))
                 mods |= VISE_KEY_MOD_REPEAT;
             const auto vk = static_cast<uint32_t>(wparam);
             if (filter && filter(vk, down && !(mods & VISE_KEY_MOD_REPEAT), 0))
@@ -5482,7 +5483,7 @@ LRESULT Dx12ImGuiOverlay::handle_wndproc(HWND hwnd,
     }
 
     if (message == WM_KEYDOWN || message == WM_SYSKEYDOWN) {
-        const bool is_repeat = (lparam & (static_cast<LPARAM>(1) << 30)) != 0;
+        const bool is_repeat = key_message_repeats(lparam);
         if (!is_repeat) {
             const UINT primary = primary_toggle_vk_.load(std::memory_order_relaxed);
             const UINT secondary = secondary_toggle_vk_.load(std::memory_order_relaxed);

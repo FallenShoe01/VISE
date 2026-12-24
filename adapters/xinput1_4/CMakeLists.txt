@@ -59,6 +59,18 @@ if(WIN32 AND BUILD_TESTING)
     add_test(NAME vise.adapter.xinput_pad_merge COMMAND vise_xinput_pad_merge_tests)
     set_tests_properties(vise.adapter.xinput_pad_merge PROPERTIES TIMEOUT 10)
 
+    add_executable(vise_xinput_native_pad_filter_tests
+        tests/native_pad_filter_tests.cpp
+    )
+    target_compile_features(vise_xinput_native_pad_filter_tests PRIVATE cxx_std_20)
+    if(MSVC)
+        target_compile_options(vise_xinput_native_pad_filter_tests PRIVATE /W4 /WX /permissive- /utf-8)
+    else()
+        target_compile_options(vise_xinput_native_pad_filter_tests PRIVATE -Wall -Wextra -Wpedantic -Werror)
+    endif()
+    add_test(NAME vise.adapter.xinput_native_pad_filter COMMAND vise_xinput_native_pad_filter_tests)
+    set_tests_properties(vise.adapter.xinput_native_pad_filter PROPERTIES TIMEOUT 10)
+
     add_executable(vise_xinput_orig_chain_tests
         tests/orig_chain_tests.cpp
     )

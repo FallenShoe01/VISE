@@ -6,6 +6,7 @@
 #include <vise/objective_text.hpp>
 #include <vise/pattern_scanner.hpp>
 #include <vise/ped_spawn.hpp>
+#include <vise/runner_key_filter.hpp>
 
 #include <algorithm>
 #include <array>
@@ -1023,6 +1024,8 @@ int ShviPluginBridge::api_input_block(uint32_t flags) noexcept
     if ((flags & ~mask) != 0u)
         return SHVI_E_INVALID_ARG;
     self->input_block_flags_.fetch_or(flags, std::memory_order_acq_rel);
+    if ((flags & SHVI_INPUT_BLOCK_KEYBOARD) != 0u)
+        vise::core::block_runner_keys_briefly();
     return SHVI_OK;
 }
 

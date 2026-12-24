@@ -157,6 +157,9 @@ struct ViceHookRuntime {
     // tick must expire through the 500 ms check, not wipe a call that just landed.
     std::atomic<uint64_t> keyboard_block_armed_ms{0u};
     std::array<std::atomic_bool, 256> blocked_keys{};
+    // The last tick's, while this tick's plugins have not all had their turn (BlockCarry).
+    std::atomic<uint32_t> carried_block_flags{0u};
+    std::array<std::atomic_bool, 256> carried_keys{};
     std::array<int, VH_KEY_COUNT> hook_keys{0, VK_INSERT};
     bool perf_log = false;
     std::chrono::steady_clock::time_point perf_since{};
@@ -553,6 +556,37 @@ void format_module_basename(HMODULE module, char* out, int cap) noexcept
         std::snprintf(out, static_cast<std::size_t>(cap), "unknown");
 }
 
+// Plugins ask for their blocks anew every tick. The last tick's stay until they had their
+// turn: the runner's input threads look in between.
+class BlockCarry {
+public:
+    explicit BlockCarry(ViceHookRuntime& rt) noexcept : rt_(rt)
+    {
+        for (std::size_t vk = 0; vk < rt_.blocked_keys.size(); ++vk)
+            rt_.carried_keys[vk].store(rt_.blocked_keys[vk].load(std::memory_order_relaxed),
+                                       std::memory_order_relaxed);
+        const uint32_t flags = rt_.input_block_flags.load(std::memory_order_acquire);
+        rt_.carried_block_flags.store(flags, std::memory_order_release);
+        (void)rt_.input_block_flags.exchange(0u, std::memory_order_acq_rel);
+        for (auto& key : rt_.blocked_keys)
+            key.store(false, std::memory_order_relaxed);
+    }
+    ~BlockCarry()
+    {
+        const uint32_t carried = rt_.carried_block_flags.exchange(0u, std::memory_order_acq_rel);
+        for (auto& key : rt_.carried_keys)
+            key.store(false, std::memory_order_relaxed);
+        if ((carried & VH_BLOCK_PAD_NAV) != 0u &&
+            (rt_.input_block_flags.load(std::memory_order_acquire) & VH_BLOCK_PAD_NAV) == 0u)
+            vise::compat::block_vicehook_pad_navigation(false);
+    }
+    BlockCarry(const BlockCarry&) = delete;
+    BlockCarry& operator=(const BlockCarry&) = delete;
+
+private:
+    ViceHookRuntime& rt_;
+};
+
 void VISE_CALL bridge_tick(void* /*user*/, double /*dt_seconds*/) noexcept
 {
     auto& rt = runtime();
@@ -563,10 +597,7 @@ void VISE_CALL bridge_tick(void* /*user*/, double /*dt_seconds*/) noexcept
     rt.overlay.commit_frame();
     submit_raster_frame(rt);
     const auto raster_done = std::chrono::steady_clock::now();
-    if (rt.input_block_flags.exchange(0u, std::memory_order_acq_rel) & VH_BLOCK_PAD_NAV)
-        vise::compat::block_vicehook_pad_navigation(false);
-    for (auto& key : rt.blocked_keys)
-        key.store(false, std::memory_order_relaxed);
+    const BlockCarry carried_blocks(rt);
 
     const vise_host_api_v1* host = nullptr;
     vise_vh_compat_services_v1 services{};
@@ -971,8 +1002,10 @@ bool game_hides_polled_key(int vk) noexcept
         return false;
     auto& rt = runtime();
     const uint64_t armed = rt.keyboard_block_armed_ms.load(std::memory_order_acquire);
-    const uint32_t flags = rt.input_block_flags.load(std::memory_order_acquire);
-    const bool specific = rt.blocked_keys[static_cast<size_t>(vk)].load(std::memory_order_relaxed);
+    const uint32_t flags = rt.carried_block_flags.load(std::memory_order_acquire) |
+                           rt.input_block_flags.load(std::memory_order_acquire);
+    const bool specific = rt.carried_keys[static_cast<size_t>(vk)].load(std::memory_order_relaxed) ||
+                          rt.blocked_keys[static_cast<size_t>(vk)].load(std::memory_order_relaxed);
     return vise::compat::vh_keyboard_hide_key(flags, specific, vise::compat::VhKeyCaller::Game, vk,
                                              GetTickCount64(), armed);
 }
@@ -983,7 +1016,8 @@ bool game_blanks_polled_keyboard() noexcept
 {
     auto& rt = runtime();
     const uint64_t armed = rt.keyboard_block_armed_ms.load(std::memory_order_acquire);
-    const uint32_t flags = rt.input_block_flags.load(std::memory_order_acquire);
+    const uint32_t flags = rt.carried_block_flags.load(std::memory_order_acquire) |
+                           rt.input_block_flags.load(std::memory_order_acquire);
     return vise::compat::vh_keyboard_hide_key(flags, false, vise::compat::VhKeyCaller::Game, VK_ESCAPE,
                                              GetTickCount64(), armed);
 }
@@ -1132,7 +1166,8 @@ LRESULT CALLBACK mouse_proc(int code, WPARAM msg, LPARAM lp) noexcept
         return CallNextHookEx(nullptr, code, msg, lp);
 
     const bool over = mouse_over_game(info->pt);
-    const uint32_t flags = runtime().input_block_flags.load(std::memory_order_acquire);
+    const uint32_t flags = runtime().carried_block_flags.load(std::memory_order_acquire) |
+                           runtime().input_block_flags.load(std::memory_order_acquire);
     uint32_t saw = g_mouse_game_saw.load(std::memory_order_relaxed);
     if (vise::compat::vh_mouse_eat(flags, over, bit, down, saw))
         return 1;

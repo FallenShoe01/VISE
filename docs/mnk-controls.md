@@ -89,6 +89,7 @@ Any plugin can drive the slot-0 virtual pad through `plugins/vise-mnk/src/xinput
 | `vise_xinput_get_raw_state(slot, state)` | `get_raw_state(slot, out)` | The real pad on a slot, without the virtual pad or the menu's suppress mask, so plugins don't have to load the system `xinput1_4.dll` themselves. |
 | `vise_xinput_has_physical_pad(slot)` | `has_physical_pad(slot)` | Whether a real pad answered on that slot in the last 2 s. |
 | `vise_xinput_get_suppress_mask()` | `suppress_mask()` | Buttons VISE Menu holds back from the game while it is open. |
+| `vise_xinput_get_all_suppress_masks()` | — | The same together with what compat menus (ViceHook) hold back. |
 
 The menu's suppress mask applies to the merged result too. `vise-mnk` itself keeps the default and still yields to a physical controller.
 

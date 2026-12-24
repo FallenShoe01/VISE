@@ -17,6 +17,7 @@ EXPORTS
     vise_xinput_get_chain_state=vise_proxy_get_chain_state
     vise_xinput_set_suppress_mask=vise_proxy_set_suppress_mask
     vise_xinput_get_suppress_mask=vise_proxy_get_suppress_mask
+    vise_xinput_get_all_suppress_masks=vise_proxy_get_all_suppress_masks
     vise_xinput_get_raw_state=vise_proxy_get_raw_state
     vise_xinput_set_virtual_pad=vise_proxy_set_virtual_pad
     vise_xinput_has_physical_pad=vise_proxy_has_physical_pad

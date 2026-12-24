@@ -5,6 +5,7 @@
 #include <vise/update_reminder.hpp>
 #include <vise/overlay_boot_gate.hpp>
 #include <vise/qol_worker.hpp>
+#include <vise/runner_key_filter.hpp>
 #include <vise/dev_bridge.hpp>
 #include <vise/compat/vicehook_host.hpp>
 #include <vicehook/main.h>
@@ -7585,6 +7586,13 @@ private:
                      std::vector<vise::core::Profile> profiles,
                      std::vector<vise::core::NativeMapParseResult> native_maps)
     {
+        vise::core::RunnerKeyFilter runner_keys;
+        try {
+            if (runner_keys.start())
+                log(VISE_LOG_INFO, "input: native-mode runner; keys a menu hides are kept from its window messages too");
+        } catch (...) {
+            log(VISE_LOG_WARN, "input: the native-mode key filter did not start; menu keys may reach the game");
+        }
         std::optional<vise::core::QolWorker> qol_worker;
         if (config.hide_cursor || config.auto_skip_intro) {
             try {
@@ -11343,6 +11351,7 @@ private:
             (void)phone_flow_hook.uninstall();
             // UI threads may still be in the pick: its trampoline stays.
             (void)phone_focus_pick_hook.uninstall_keep_trampoline();
+            runner_keys.stop();
             if (qol_worker)
                 qol_worker->stop();
             vise::core::game_ui_shutdown(g_game_ui);
@@ -11623,6 +11632,8 @@ VISE_CORE_API int VISE_CALL vise_core_get_native_tracer_bridge(void* out, uint32
 
 VISE_CORE_API void VISE_CALL vise_core_set_input_capture(int active)
 {
+    // The window's messages are swallowed below; the runner polls the keys as well.
+    vise::core::capture_runner_keys(active != 0);
 #if defined(VISE_CORE_HAS_DX12_OVERLAY) && VISE_CORE_HAS_DX12_OVERLAY
     std::lock_guard<std::mutex> ov_lock(g_active_overlay_mutex);
     if (g_active_dx12_overlay != nullptr) {
@@ -11630,8 +11641,6 @@ VISE_CORE_API void VISE_CALL vise_core_set_input_capture(int active)
         g_active_dx12_overlay->set_input_swallow(on);
         g_active_dx12_overlay->set_text_input_active(on);
     }
-#else
-    (void)active;
 #endif
 }
 

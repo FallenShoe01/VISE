@@ -15,6 +15,7 @@
 #include <string>
 
 #include "orig_chain.hpp"
+#include "native_pad_filter.hpp"
 #include "pad_merge.hpp"
 
 namespace {
@@ -774,13 +775,18 @@ void record_physical_poll(DWORD user_index, DWORD res) noexcept
     }
 }
 
+std::uint16_t all_suppress_masks() noexcept
+{
+    return static_cast<std::uint16_t>(g_suppress_button_mask.load(std::memory_order_acquire) |
+                                      g_compat_suppress_button_mask.load(std::memory_order_acquire));
+}
+
 void apply_suppress_mask(XInputStateRaw* state) noexcept
 {
     if (state == nullptr) {
         return;
     }
-    const std::uint16_t mask = g_suppress_button_mask.load(std::memory_order_acquire) |
-        g_compat_suppress_button_mask.load(std::memory_order_acquire);
+    const std::uint16_t mask = all_suppress_masks();
     if (mask == kSuppressAllMask) {
         state->Gamepad = XInputGamepadRaw{};
     } else if (mask != 0u) {
@@ -945,7 +951,14 @@ void WINAPI vise_proxy_set_suppress_mask(std::uint16_t mask)
     const std::uint16_t prev = g_suppress_button_mask.exchange(mask, std::memory_order_acq_rel);
     if (prev != mask) {
         g_suppress_epoch.fetch_add(1u, std::memory_order_release);
+        vise::xinput::filter_native_pad(all_suppress_masks());
     }
+}
+
+// What VISE Menu and the compat menus hide together; not 0 while one of them is open.
+std::uint32_t __cdecl vise_proxy_get_all_suppress_masks(void)
+{
+    return all_suppress_masks();
 }
 
 std::uint32_t __cdecl vise_proxy_get_suppress_mask(void)
@@ -956,8 +969,10 @@ std::uint32_t __cdecl vise_proxy_get_suppress_mask(void)
 void WINAPI vise_proxy_set_compat_suppress_mask(std::uint16_t mask)
 {
     const auto previous = g_compat_suppress_button_mask.exchange(mask, std::memory_order_acq_rel);
-    if (previous != mask)
+    if (previous != mask) {
         g_suppress_epoch.fetch_add(1u, std::memory_order_release);
+        vise::xinput::filter_native_pad(all_suppress_masks());
+    }
 }
 
 DWORD WINAPI vise_proxy_get_compat_state(DWORD index, void* state)
@@ -1315,6 +1330,7 @@ BOOL WINAPI DllMain(HINSTANCE hinst, DWORD reason, LPVOID lpv_reserved)
         g_virtual_pad_enabled.store(false, std::memory_order_release);
         g_suppress_button_mask.store(0u, std::memory_order_release);
         g_compat_suppress_button_mask.store(0u, std::memory_order_release);
+        vise::xinput::filter_native_pad(0u);
 
         HMODULE core_mod = g_core_module.exchange(nullptr, std::memory_order_acq_rel);
         if (core_mod != nullptr) {
