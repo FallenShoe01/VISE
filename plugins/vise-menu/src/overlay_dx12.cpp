@@ -88,6 +88,8 @@ public:
             }
             set_suppress_mask_ = reinterpret_cast<XInputSetSuppressMaskFn>(
                 GetProcAddress(module_, "vise_xinput_set_suppress_mask"));
+            guard_combos_ = reinterpret_cast<XInputGuardCombosFn>(
+                GetProcAddress(module_, "vise_xinput_guard_pad_combos"));
             set_state_ = reinterpret_cast<XInputSetStateFn>(
                 GetProcAddress(module_, "XInputSetState"));
             if (get_state_ != nullptr) {
@@ -137,6 +139,15 @@ public:
         }
     }
 
+    // Keeps the first button of the toggle combo from the game until it is clear that the
+    // combo does not follow (0: no combo).
+    void guard_combo(std::uint32_t buttons) noexcept {
+        if (guard_combos_ != nullptr && buttons != guarded_combo_) {
+            guard_combos_(0u, &buttons, buttons != 0u ? 1u : 0u, kComboGuardWindowMs);
+            guarded_combo_ = buttons;
+        }
+    }
+
     // Merges dynamic SDL3 (DualSense/DualShock/Switch) with XInput (Xbox).
     [[nodiscard]] bool poll_snapshot(std::int64_t now_ms, GamepadSnapshot& out) noexcept {
         out = GamepadSnapshot{};
@@ -183,6 +194,9 @@ private:
     HMODULE module_ = nullptr;
     XInputGetStateFn get_state_ = nullptr;
     XInputSetSuppressMaskFn set_suppress_mask_ = nullptr;
+    using XInputGuardCombosFn = void(WINAPI*)(DWORD, const std::uint32_t*, DWORD, DWORD);
+    XInputGuardCombosFn guard_combos_ = nullptr;
+    std::uint32_t guarded_combo_ = 0u;
     using XInputSetStateFn = DWORD(WINAPI*)(DWORD, void*);
     XInputSetStateFn set_state_ = nullptr;
     mutable DWORD active_slot_ = 0;
@@ -893,6 +907,7 @@ void OverlayDx12::stop() {
     }
     if (g_pad != nullptr) {
         g_pad->set_suppress_mask(0u);
+        g_pad->guard_combo(0u);
         g_pad->vibrate(0, 0);
         g_pad->shutdown();
         g_pad = nullptr;
@@ -1046,6 +1061,7 @@ void OverlayDx12::render() {
 
     // Keep the game from also acting on the menu's buttons.
     pad.set_suppress_mask(menu_open ? kXInputMenuSuppressMask : 0u);
+    pad.guard_combo(combo_guard_buttons(cfg.gamepad_enabled, cfg.gamepad_combo));
     if (g_pulse_until_ms != 0u) {
         const std::uint32_t tick = GetTickCount();
         if (tick < g_pulse_until_ms) {

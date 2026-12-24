@@ -11,12 +11,18 @@
 #include <windows.h>
 
 #include <vise/key_poll_module.hpp>
+#include <vise/pad_combos.hpp>
 
 #include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstring>
+#include <filesystem>
+#include <fstream>
+#include <iterator>
 #include <mutex>
+#include <string>
+#include <system_error>
 #include <thread>
 
 namespace vise::core {
@@ -232,12 +238,83 @@ std::mutex g_watch_mutex;
 std::thread g_watcher;
 HANDLE g_stop = nullptr;
 
+// Tells the pad proxy which button combos Kerosene and ViceMenu open on, so that the first
+// button of one does not play. Kerosene's own guard needs the game's GameInput, which native mode does not have.
+class MenuCombos {
+public:
+    void update() noexcept
+    {
+        try {
+            refresh();
+            tell();
+        } catch (...) {
+            // Unreadable settings: the last ones stay.
+        }
+    }
+    void clear() noexcept
+    {
+        settings_ = {};
+        send(settings_);
+    }
+
+private:
+    void refresh()
+    {
+        const HMODULE menu = GetModuleHandleW(L"Kerosene.asi");
+        if (menu == nullptr) {
+            settings_ = {};
+            read_ = false;
+            return;
+        }
+        std::wstring name(32768u, L'\0');
+        name.resize(GetModuleFileNameW(menu, name.data(), static_cast<DWORD>(name.size())));
+        const auto file = std::filesystem::path(name).parent_path() / L"Kerosene" / L"settings.ini";
+        std::error_code error;
+        const auto written = std::filesystem::last_write_time(file, error);
+        if (read_ && (error || written == written_))
+            return;
+        std::string text;
+        if (!error) {
+            std::ifstream in(file, std::ios::binary);
+            if (!in)
+                return;
+            text.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+        }
+        settings_ = parse_kerosene_pad_combos(text); // no file: its defaults
+        written_ = written;
+        read_ = !error;
+    }
+    void tell()
+    {
+        PadComboSettings all = settings_;
+        if (GetModuleHandleW(L"ViceMenu.asi") != nullptr)
+            all.combos.push_back(kViceMenuCombo);
+        send(all);
+    }
+    static void send(const PadComboSettings& all) noexcept
+    {
+        using GuardFn = void(WINAPI*)(DWORD, const std::uint32_t*, DWORD, DWORD);
+        const HMODULE proxy = GetModuleHandleW(L"xinput1_4.dll");
+        const auto guard = proxy != nullptr ? reinterpret_cast<GuardFn>(reinterpret_cast<void*>(
+                                                  GetProcAddress(proxy, "vise_xinput_guard_pad_combos")))
+                                            : nullptr;
+        if (guard != nullptr)
+            guard(1u, all.combos.data(), static_cast<DWORD>(all.combos.size()), all.window_ms);
+    }
+
+    PadComboSettings settings_;
+    std::filesystem::file_time_type written_{};
+    bool read_ = false;
+};
+
 // The game's window comes late, and a splash window on another thread may come first.
 void watch() noexcept
 {
     HHOOK hook = nullptr;
     DWORD hooked = 0;
+    MenuCombos combos;
     do {
+        combos.update();
         const DWORD thread = game_window_thread();
         if (thread != 0u && thread != hooked) {
             if (hook != nullptr)
@@ -246,6 +323,7 @@ void watch() noexcept
             hooked = hook != nullptr ? thread : 0u;
         }
     } while (WaitForSingleObject(g_stop, 500) == WAIT_TIMEOUT);
+    combos.clear();
     if (hook != nullptr)
         (void)UnhookWindowsHookEx(hook);
 }

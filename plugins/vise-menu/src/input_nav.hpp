@@ -300,6 +300,7 @@ private:
         return fire_tap;
     }
 
+public:
     [[nodiscard]] static std::uint16_t combo_modifier_mask(int combo) noexcept {
         switch (static_cast<GamepadCombo>(combo)) {
             case GamepadCombo::LbDpadLeft:
@@ -320,6 +321,7 @@ private:
         }
     }
 
+private:
     RepeatButtonState toggle_{};
     RepeatButtonState up_{};
     RepeatButtonState down_{};
@@ -337,6 +339,17 @@ private:
     bool suppress_until_release_ = false;
     std::uint16_t suppress_key_mask_ = 0u;
 };
+
+// The toggle combo for the proxy's vise_xinput_guard_pad_combos: its two buttons, and in the high
+// half the second one, which only counts while the shoulder is held and so is never delayed.
+inline constexpr std::uint32_t kComboGuardWindowMs = 150u;
+[[nodiscard]] inline std::uint32_t combo_guard_buttons(bool gamepad_enabled, int combo) noexcept {
+    if (!gamepad_enabled) {
+        return 0u;
+    }
+    const std::uint32_t second = GamepadNavPoller::combo_secondary_mask(combo);
+    return GamepadNavPoller::combo_modifier_mask(combo) | second | (second << 16u);
+}
 
 // XInput buttons consumed by vise-menu while open (masked out from game XInputGetState).
 inline constexpr std::uint16_t kXInputMenuSuppressMask =

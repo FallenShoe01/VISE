@@ -1,4 +1,5 @@
 // Keys hidden from a native-mode runner's poll must not reach it as window messages either.
+#include <vise/pad_combos.hpp>
 #include <vise/runner_key_filter.hpp>
 
 #include <cstdio>
@@ -41,6 +42,22 @@ void test_rules()
     check(!key_message_repeats(mark_hidden_press(press)), "VISE still knows it as a first press");
     check(mark_hidden_press(press | kKeyRepeatBit) == (press | kKeyRepeatBit), "a repeat stays as it is");
     check(key_message_repeats(mark_hidden_press(press | kKeyRepeatBit)), "and reads as one");
+}
+
+void test_pad_combo_settings()
+{
+    using Combos = std::vector<std::uint32_t>;
+    check(parse_kerosene_pad_combos("").combos == Combos{0x0204u}, "no settings: RB + Left");
+    check(parse_kerosene_pad_combos("").window_ms == 150u, "and its 150 ms");
+    const auto set = parse_kerosene_pad_combos(
+        "# menu_pad=LB+A\r\nmenu_pad = LB+RB\r\nclean_pad=none\r\nbind_1=Ctrl+F6|rb + y|1|0|Player\r\npad_combo_window=200\r\n");
+    check(set.combos == Combos{0x0300u, 0x8200u}, "picked combos, and a key binding's");
+    check(set.window_ms == 200u, "the window");
+    check(parse_kerosene_pad_combos("menu_pad=auto\nclean_pad=LB+Down").combos == Combos{0x0102u, 0x0204u},
+          "auto is RB + Left");
+    check(parse_kerosene_pad_combos("menu_pad=LB+LT").combos.empty(), "a trigger's combo is not guarded");
+    check(parse_kerosene_pad_combos("pad_input=0").combos.empty(), "pads off: nothing is delayed");
+    check(parse_kerosene_pad_combos("pad_combo_window=0").combos.empty(), "guard off");
 }
 
 #ifdef _WIN32
@@ -152,6 +169,7 @@ void test_window()
 int main()
 {
     test_rules();
+    test_pad_combo_settings();
 #ifdef _WIN32
     test_window();
 #endif

@@ -975,6 +975,14 @@ void WINAPI vise_proxy_set_compat_suppress_mask(std::uint16_t mask)
     }
 }
 
+// The pad combos menus open on, held back from the game in native mode. `owner` is 0 for VISE
+// Menu, 1 for the menus vise_core knows of; `count` 0 takes the owner's back.
+void WINAPI vise_proxy_guard_pad_combos(DWORD owner, const std::uint32_t* combos, DWORD count, DWORD window_ms)
+{
+    if (!g_detaching.load(std::memory_order_acquire))
+        vise::xinput::guard_native_pad_combos(owner, combos, count, window_ms);
+}
+
 DWORD WINAPI vise_proxy_get_compat_state(DWORD index, void* state)
 {
     if (g_detaching.load(std::memory_order_acquire))

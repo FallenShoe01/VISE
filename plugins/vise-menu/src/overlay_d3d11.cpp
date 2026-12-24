@@ -107,6 +107,8 @@ public:
             set_state_ = reinterpret_cast<SetStateFn>(GetProcAddress(mod_, "XInputSetState"));
             set_suppress_mask_ = reinterpret_cast<SetSuppressMaskFn>(
                 GetProcAddress(mod_, "vise_xinput_set_suppress_mask"));
+            guard_combos_ = reinterpret_cast<GuardCombosFn>(
+                GetProcAddress(mod_, "vise_xinput_guard_pad_combos"));
             if (get_state_) {
                 break;
             }
@@ -115,11 +117,13 @@ public:
             get_state_ = nullptr;
             set_state_ = nullptr;
             set_suppress_mask_ = nullptr;
+            guard_combos_ = nullptr;
         }
     }
 
     ~XInputDynamic() {
         set_suppress_mask(0u);
+        guard_combo(0u);
         stop_vibration();
         sdl3_.shutdown();
         if (mod_) {
@@ -132,6 +136,15 @@ public:
         if (set_suppress_mask_ && mask != last_suppress_mask_) {
             set_suppress_mask_(mask);
             last_suppress_mask_ = mask;
+        }
+    }
+
+    // Keeps the first button of the toggle combo from the game until it is clear that the
+    // combo does not follow (0: no combo).
+    void guard_combo(std::uint32_t buttons) noexcept {
+        if (guard_combos_ && buttons != guarded_combo_) {
+            guard_combos_(0u, &buttons, buttons != 0u ? 1u : 0u, kComboGuardWindowMs);
+            guarded_combo_ = buttons;
         }
     }
 
@@ -242,6 +255,9 @@ private:
     SetStateFn set_state_ = nullptr;
     SetSuppressMaskFn set_suppress_mask_ = nullptr;
     std::uint16_t last_suppress_mask_ = 0u;
+    using GuardCombosFn = void(WINAPI*)(DWORD, const std::uint32_t*, DWORD, DWORD);
+    GuardCombosFn guard_combos_ = nullptr;
+    std::uint32_t guarded_combo_ = 0u;
     DWORD active_slot_ = 4u;
     std::int64_t last_scan_ms_ = -1000;
     bool vibrating_ = false;
@@ -699,6 +715,7 @@ struct InputPoller {
         const bool pad_connected = xinput.poll_snapshot(now_ms, pad_snap);
         ui->set_active_gamepad(pad_snap.kind, pad_snap.backend, pad_snap.device_name);
 
+        xinput.guard_combo(combo_guard_buttons(cfg.gamepad_enabled, cfg.gamepad_combo));
         if (cfg.gamepad_enabled && pad_connected) {
             const GamepadNavActions pad = gamepad.poll_snapshot(
                 pad_snap, ui->is_open(), cfg.gamepad_enabled, cfg.gamepad_combo, now_ms);
@@ -2110,6 +2127,7 @@ void OverlayD3D11::thread_main() {
             }
             if (xinput) {
                 xinput->set_suppress_mask(0u);
+                xinput->guard_combo(0u);
                 xinput->stop_vibration();
             }
             if (hwnd_ptr && *hwnd_ptr && IsWindow(*hwnd_ptr)) {

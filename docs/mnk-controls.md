@@ -90,6 +90,7 @@ Any plugin can drive the slot-0 virtual pad through `plugins/vise-mnk/src/xinput
 | `vise_xinput_has_physical_pad(slot)` | `has_physical_pad(slot)` | Whether a real pad answered on that slot in the last 2 s. |
 | `vise_xinput_get_suppress_mask()` | `suppress_mask()` | Buttons VISE Menu holds back from the game while it is open. |
 | `vise_xinput_get_all_suppress_masks()` | — | The same together with what compat menus (ViceHook) hold back. |
+| `vise_xinput_guard_pad_combos(owner, combos, count, window_ms)` | — | Native-mode runners only: holds back the first button of a menu's pad combo until it is clear whether the combo follows. Used by VISE Menu and `vise_core`. |
 
 The menu's suppress mask applies to the merged result too. `vise-mnk` itself keeps the default and still yields to a physical controller.
 

@@ -3,11 +3,15 @@
 // Darner Native reads PlayStation, SDL and other pads itself, past XInput, so this proxy's
 // suppress mask hid a menu's buttons for Xbox pads only. All pads (and the keys bound to pad
 // buttons) come together in the runner's replacement of the engine's "pad object reads its
-// pad" function. Its jump is led through a small stub that takes the suppressed buttons out
-// of the pad object afterwards.
+// pad" function. Its jump is led through a small stub that calls after_pad_update() below,
+// which takes a menu's buttons out of the pad object.
+
+#include "pad_combo_guard.hpp"
 
 #include <windows.h>
 
+#include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstddef>
 #include <cstdint>
@@ -50,12 +54,11 @@ inline constexpr std::uint8_t kPadButtonsOffset = 0x30u;
     return true;
 }
 
-// The page is never freed and has no pointer into this DLL, so the runner may go on calling it.
+// The page is never freed: the runner may be in it at any time.
 struct PadStub {
     std::uint8_t code[64];
     std::uint8_t unwind[8];
     RUNTIME_FUNCTION function;
-    volatile LONG mask;
 };
 
 [[nodiscard]] inline PadStub* allocate_near(std::uintptr_t target) noexcept
@@ -80,7 +83,8 @@ struct PadStub {
 
 // Leads the jump at `entry` through a new stub. Null, and nothing changed, if it is not a
 // replaced entry. The first eight bytes are exchanged at once: the game may be running them.
-[[nodiscard]] inline PadStub* install_pad_filter(std::uint8_t* entry) noexcept
+[[nodiscard]] inline PadStub* install_pad_filter(std::uint8_t* entry,
+                                                 void(__cdecl* handler)(std::uint8_t*) noexcept) noexcept
 {
     if ((reinterpret_cast<std::uintptr_t>(entry) & 7u) != 0u || !is_replaced_entry(entry))
         return nullptr;
@@ -107,10 +111,9 @@ struct PadStub {
     put({0x48, 0x89, 0xCB});                          // mov rbx, rcx
     put({0x48, 0xB8}); address(next);                 // mov rax, next
     put({0xFF, 0xD0});                                // call rax
-    put({0x48, 0xB8}); address(reinterpret_cast<std::uintptr_t>(&stub->mask)); // mov rax, &mask
-    put({0x8B, 0x00});                                // mov eax, [rax]
-    put({0xF7, 0xD0});                                // not eax
-    put({0x21, 0x43, kPadButtonsOffset});             // and [rbx+30h], eax
+    put({0x48, 0x89, 0xD9});                          // mov rcx, rbx
+    put({0x48, 0xB8}); address(reinterpret_cast<std::uintptr_t>(handler)); // mov rax, handler
+    put({0xFF, 0xD0});                                // call rax
     put({0x48, 0x83, 0xC4, 0x20});                    // add rsp, 20h
     put({0x5B, 0xC3});                                // pop rbx; ret
     const std::uint8_t unwind[8] = {0x01, 0x05, 0x02, 0x00, 0x05, 0x32, 0x01, 0x30};
@@ -156,17 +159,114 @@ struct PadStub {
     return base + kPadUpdateRva;
 }
 
-// Shows the stub the buttons to hide. Installs it for the first ones.
+inline constexpr std::size_t kComboOwners = 2u;    // VISE Menu, and the menus VISE knows of
+inline constexpr std::size_t kCombosPerOwner = 16u;
+
+struct NativePadState {
+    std::atomic<std::uint32_t> mask{0u}; // engine buttons an open menu keeps
+    std::array<std::array<std::atomic<std::uint64_t>, kCombosPerOwner>, kComboOwners> combos{};
+    std::array<std::atomic<std::uint32_t>, kComboOwners> window_ms{};
+};
+
+inline NativePadState& native_pad_state() noexcept
+{
+    static NativePadState state;
+    return state;
+}
+
+// Whether a key or mouse button is down: then the runner may have made the pad button of it.
+[[nodiscard]] inline bool keyboard_in_use() noexcept
+{
+    for (int key = 1; key < 0xFF; ++key) {
+        if (key >= 0xC3 && key <= 0xDA) // Windows' own names for pad buttons
+            continue;
+        if ((GetAsyncKeyState(key) & 0x8000) != 0)
+            return true;
+    }
+    return false;
+}
+
+// After a pad object read its pad, on the engine's one thread for that.
+inline void __cdecl after_pad_update(std::uint8_t* pad) noexcept
+{
+    struct Seen {
+        const std::uint8_t* pad = nullptr;
+        PadComboGuard guard;
+    };
+    static std::array<Seen, 4> seen; // the engine has four
+    NativePadState& state = native_pad_state();
+    std::uint32_t buttons = 0u;
+    std::memcpy(&buttons, pad + kPadButtonsOffset, sizeof(buttons));
+
+    std::array<PadCombo, kComboOwners * kCombosPerOwner> combos{};
+    std::size_t count = 0u;
+    std::uint32_t window = 0u;
+    for (std::size_t owner = 0u; owner < kComboOwners; ++owner) {
+        for (const auto& packed : state.combos[owner]) {
+            const std::uint64_t value = packed.load(std::memory_order_relaxed);
+            if (value != 0u)
+                combos[count++] = {static_cast<std::uint32_t>(value), static_cast<std::uint32_t>(value >> 32u)};
+        }
+        window = (std::max)(window, state.window_ms[owner].load(std::memory_order_relaxed));
+    }
+    for (Seen& entry : seen) {
+        if (entry.pad != nullptr && entry.pad != pad)
+            continue;
+        entry.pad = pad;
+        buttons = entry.guard.step(buttons, combos, window, static_cast<std::int64_t>(GetTickCount64()),
+                                   [] { return keyboard_in_use(); });
+        break;
+    }
+    buttons &= ~state.mask.load(std::memory_order_acquire);
+    std::memcpy(pad + kPadButtonsOffset, &buttons, sizeof(buttons));
+}
+
+// Puts the filter in, once the runner has replaced the engine's function.
+inline void ensure_native_pad_filter() noexcept
+{
+    static std::atomic<bool> settled{false};
+    static std::atomic_flag busy = ATOMIC_FLAG_INIT;
+    if (settled.load(std::memory_order_acquire) || busy.test_and_set(std::memory_order_acq_rel))
+        return;
+    if (std::uint8_t* const entry = native_pad_update(); entry != nullptr && is_replaced_entry(entry)) {
+        // The stub calls into this DLL from now on.
+        HMODULE pinned = nullptr;
+        if (GetModuleHandleExW(GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS | GET_MODULE_HANDLE_EX_FLAG_PIN,
+                               reinterpret_cast<LPCWSTR>(&after_pad_update), &pinned) != FALSE)
+            (void)install_pad_filter(entry, &after_pad_update);
+        settled.store(true, std::memory_order_release);
+    }
+    busy.clear(std::memory_order_release);
+}
+
+// The buttons an open menu keeps from the game.
 inline void filter_native_pad(std::uint16_t xinput_mask) noexcept
 {
-    static std::atomic<PadStub*> stub{nullptr};
-    static std::atomic_flag tried = ATOMIC_FLAG_INIT;
-    if (xinput_mask != 0u && !tried.test_and_set(std::memory_order_acq_rel)) {
-        if (std::uint8_t* const entry = native_pad_update())
-            stub.store(install_pad_filter(entry), std::memory_order_release);
+    native_pad_state().mask.store(engine_buttons(xinput_mask), std::memory_order_release);
+    if (xinput_mask != 0u)
+        ensure_native_pad_filter();
+}
+
+// The combos `owner`'s menus open on: XInput buttons, two in the low half of each, and in the
+// high half those that need no holding back when they come first. May be called again and again.
+inline void guard_native_pad_combos(std::uint32_t owner, const std::uint32_t* combos, std::uint32_t count,
+                                    std::uint32_t window_ms) noexcept
+{
+    if (owner >= kComboOwners || (combos == nullptr && count != 0u))
+        return;
+    NativePadState& state = native_pad_state();
+    for (std::size_t i = 0u; i < kCombosPerOwner; ++i) {
+        std::uint64_t packed = 0u;
+        if (i < count) {
+            const std::uint32_t buttons = engine_buttons(static_cast<std::uint16_t>(combos[i]));
+            const std::uint32_t at_once = engine_buttons(static_cast<std::uint16_t>(combos[i] >> 16u));
+            packed = buttons | (static_cast<std::uint64_t>(buttons & ~at_once) << 32u);
+        }
+        state.combos[owner][i].store(packed, std::memory_order_relaxed);
     }
-    if (PadStub* const placed = stub.load(std::memory_order_acquire))
-        (void)InterlockedExchange(&placed->mask, static_cast<LONG>(engine_buttons(xinput_mask)));
+    state.window_ms[owner].store(count != 0u ? (std::min)(window_ms, 400u) : 0u, std::memory_order_relaxed);
+    if (count != 0u)
+        ensure_native_pad_filter();
 }
 
 } // namespace vise::xinput
